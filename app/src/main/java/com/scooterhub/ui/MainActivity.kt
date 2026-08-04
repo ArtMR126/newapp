@@ -1,0 +1,84 @@
+package com.scooterhub.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.scooterhub.ble.ConnectionState
+import com.scooterhub.ble.ScooterRepository
+import com.scooterhub.databinding.ActivityMainBinding
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var repo: ScooterRepository
+    private val rawLog = StringBuilder()
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.all { it }) {
+            repo.connect()
+        } else {
+            binding.connectionState.text = "Missing BLE permissions"
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        repo = ScooterRepository(applicationContext)
+
+        binding.connectButton.setOnClickListener { requestPermissionsAndConnect() }
+        binding.requestBatteryButton.setOnClickListener { repo.requestDetailedBattery() }
+
+        observeState()
+    }
+
+    private fun requestPermissionsAndConnect() {
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            needed += Manifest.permission.BLUETOOTH_SCAN
+            needed += Manifest.permission.BLUETOOTH_CONNECT
+        } else {
+            needed += Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        val missing = needed.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) repo.connect() else permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun observeState() {
+        lifecycleScope.launch {
+            repo.ble.connectionState.collect { state ->
+                binding.connectionState.text = when (state) {
+                    ConnectionState.DISCONNECTED -> "Disconnected"
+                    ConnectionState.SCANNING -> "Scanning..."
+                    ConnectionState.CONNECTING -> "Connecting..."
+                    ConnectionState.CONNECTED -> "Connected"
+                }
+            }
+        }
+        lifecycleScope.launch {
+            repo.telemetry.collect { t ->
+                binding.telemetryText.text =
+                    "battery: ${t.battery}%\nvoltage: ${t.batteryVoltage} mV\nspeed: ${t.speed}\n" +
+                    "trip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
+            }
+        }
+        lifecycleScope.launch {
+            repo.ble.rawFrames.collect { raw ->
+                rawLog.insert(0, raw.joinToString(" ") { "%02X".format(it) } + "\n")
+                binding.rawLogText.text = rawLog.toString()
+            }
+        }
+    }
+}
