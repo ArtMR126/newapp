@@ -13,7 +13,7 @@ jobs:
 
       # Этот шаг автоматически создаст файлы gradle и gradlew, которых у вас нет
       - name: Setup Gradle
-        run: gradle wrapper --gradle-version 8.5
+        run: gradle wrapper --gradle-version 8.7
 
       - name: Build APK
         run: |
