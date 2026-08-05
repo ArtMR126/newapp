@@ -52,6 +52,10 @@ class NaveeBleManager(private val context: Context) {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
     fun startScan() {
+        if (_connectionState.value != ConnectionState.DISCONNECTED) {
+            log("startScan ignored: already ${_connectionState.value}")
+            return
+        }
         val lastMac = prefs.getString("last_mac", null)
         val device = lastMac?.let { adapter()?.getRemoteDevice(it) }
         log("startScan: lastMac=$lastMac")
@@ -142,7 +146,7 @@ class NaveeBleManager(private val context: Context) {
         override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult) {
             val device = result.device
             val name = device.name ?: return
-            
+
             // Match any Navee device: name starting with "Navee", "NV", or "ST3"
             // (case-insensitive). This is how the official app does it.
             if (!name.startsWith("Navee", ignoreCase = true) &&
@@ -151,7 +155,7 @@ class NaveeBleManager(private val context: Context) {
             ) {
                 return
             }
-            
+
             log("FOUND: name=$name addr=${device.address}")
             adapter()?.bluetoothLeScanner?.stopScan(this)
             _macAddress.value = device.address
@@ -175,7 +179,7 @@ class NaveeBleManager(private val context: Context) {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
                 log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
-                    "Likely scooter unreachable/asleep/already connected elsewhere.")
+                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
                 disconnect()
             }
         }
@@ -189,7 +193,7 @@ class NaveeBleManager(private val context: Context) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         log("ERROR: GATT error status=$status " +
-                            "(133=generic/unreachable, 8=timeout, 19=peer terminated)")
+                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
                     }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
@@ -207,6 +211,14 @@ class NaveeBleManager(private val context: Context) {
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             log("MTU changed to $mtu (status=$status), discovering services...")
             gatt.discoverServices()
+            scope.launch {
+                delay(SERVICE_DISCOVERY_TIMEOUT_MS)
+                if (_connectionState.value == ConnectionState.CONNECTING) {
+                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms. " +
+                        "Known Android issue with stale GATT cache — disconnecting so you can retry.")
+                    disconnect()
+                }
+            }
         }
 
         @Suppress("MissingPermission")
@@ -255,5 +267,6 @@ class NaveeBleManager(private val context: Context) {
         private const val TAG = "NaveeBLE"
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val SCAN_TIMEOUT_MS = 20_000L
+        private const val SERVICE_DISCOVERY_TIMEOUT_MS = 10_000L
     }
 }
