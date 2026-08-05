@@ -28,7 +28,14 @@ class ScooterRepository(context: Context) {
     val totalKm: StateFlow<Double> = telemetry.map { it.totalMileage / 1000.0 }
         .stateIn(scope, SharingStarted.Eagerly, 0.0)
 
-    val estimatedMotorPowerWatts: StateFlow<Double?> = MutableStateFlow(null)
+    /**
+     * Motor/pack power = pack voltage (mV) * pack current (mA) / 1e6 = watts.
+     * Confirmed against a real device: batteryVoltage and batteryCurrent both match the
+     * official app's "Battery info" screen (voltage ~47.7V, current ~20-30mA at idle).
+     */
+    val estimatedMotorPowerWatts: StateFlow<Double> = telemetry
+        .map { (it.batteryVoltage.toDouble() / 1000.0) * (it.batteryCurrent.toDouble() / 1000.0) }
+        .stateIn(scope, SharingStarted.Eagerly, 0.0)
 
     private var pollingJob: Job? = null
 
@@ -102,6 +109,7 @@ class ScooterRepository(context: Context) {
                     battery = home.battery,
                     remainRange = home.remainRange,
                     batteryVoltage = home.batteryVoltage,
+                    batteryCurrent = home.batteryCurrent,
                 )
             }
             NaveeProtocol.CMD_TELEM_DRIVE -> parseDriveTelemetry(frame.data, _telemetry.value)?.let {
