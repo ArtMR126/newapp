@@ -39,6 +39,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.connectButton.setOnClickListener { requestPermissionsAndConnect() }
         binding.requestBatteryButton.setOnClickListener { repo.requestDetailedBattery() }
+        binding.forgetButton.setOnClickListener {
+            repo.ble.forgetSavedDevice()
+            repo.ble.disconnect()
+            requestPermissionsAndConnect()
+        }
 
         observeState()
     }
