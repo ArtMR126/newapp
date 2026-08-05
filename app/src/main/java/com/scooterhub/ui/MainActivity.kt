@@ -1,9 +1,12 @@
 package com.scooterhub.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -43,6 +46,11 @@ class MainActivity : AppCompatActivity() {
             repo.ble.forgetSavedDevice()
             repo.ble.disconnect()
             requestPermissionsAndConnect()
+        }
+        binding.copyLogButton.setOnClickListener {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("debug log", debugLog.toString()))
+            Toast.makeText(this, "Log copied — paste it as a message", Toast.LENGTH_SHORT).show()
         }
 
         observeState()
