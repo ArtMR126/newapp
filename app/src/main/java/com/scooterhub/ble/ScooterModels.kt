@@ -19,7 +19,8 @@ data class ScooterState(
 data class ScooterTelemetry(
     val battery: Int = 0,          // percent 0-100
     val remainRange: Int = 0,      // km (firmware-reported estimate)
-    val batteryVoltage: Int = 0,   // milli-volts, decoded from home telemetry as 32-bit LE
+    val batteryVoltage: Int = 0,   // milli-volts, confirmed against official app (offset 9-10, 16-bit LE)
+    val batteryCurrent: Int = 0,   // milli-amps, confirmed against official app (offset 13-14, 16-bit LE)
     val speed: Int = 0,            // current speed, km/h * 10 (tenths) per drive frame
     val totalMileage: Int = 0,     // meters, accumulated odometer
     val tripMileage: Int = 0,      // meters, current trip
@@ -56,10 +57,9 @@ fun parseHomeTelemetry(data: ByteArray): ScooterTelemetry? {
     if (data.size < 8) return null
     val battery = data.readU8(3)
     val remainRange = data.readU8(7)
-    val voltage = if (data.size >= 13) {
-        data.readU8(9) or (data.readU8(10) shl 8) or (data.readU8(11) shl 16) or (data.readU8(12) shl 24)
-    } else 0
-    return ScooterTelemetry(battery = battery, remainRange = remainRange, batteryVoltage = voltage)
+    val voltage = data.readU16LE(9)
+    val current = data.readU16LE(13)
+    return ScooterTelemetry(battery = battery, remainRange = remainRange, batteryVoltage = voltage, batteryCurrent = current)
 }
 
 fun parseDriveTelemetry(data: ByteArray, current: ScooterTelemetry): ScooterTelemetry? {
@@ -77,6 +77,7 @@ fun parseDriveTelemetry(data: ByteArray, current: ScooterTelemetry): ScooterTele
         battery = battery,
         remainRange = remainRange,
         batteryVoltage = current.batteryVoltage,
+        batteryCurrent = current.batteryCurrent,
         speed = speed,
         totalMileage = totalMileage,
         tripMileage = tripMileage,
