@@ -89,8 +89,13 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repo.telemetry.collect { t ->
                 binding.telemetryText.text =
-                    "battery: ${t.battery}%\nvoltage: ${t.batteryVoltage} mV\nspeed: ${t.speed}\n" +
-                    "trip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
+                    "battery: ${t.battery}%\nvoltage: ${t.batteryVoltage} mV\ncurrent: ${t.batteryCurrent} mA\n" +
+                    "speed: ${t.speed}\ntrip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
+            }
+        }
+        lifecycleScope.launch {
+            repo.estimatedMotorPowerWatts.collect { watts ->
+                binding.powerText.text = "power: %.2f W".format(watts)
             }
         }
         lifecycleScope.launch {
