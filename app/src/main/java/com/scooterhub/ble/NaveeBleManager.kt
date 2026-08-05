@@ -48,6 +48,9 @@ class NaveeBleManager(private val context: Context) {
         _debugLog.tryEmit(msg)
     }
 
+    /** Public hook so ScooterRepository etc. can surface messages in the same on-screen log. */
+    fun uiLog(msg: String) = log(msg)
+
     private fun adapter(): BluetoothAdapter? =
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
@@ -94,7 +97,6 @@ class NaveeBleManager(private val context: Context) {
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         scanner.startScan(null, settings, scanCallback)
 
-        // If nothing matches within 20s, say so explicitly instead of scanning forever silently.
         scope.launch {
             delay(SCAN_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.SCANNING) {
@@ -127,7 +129,7 @@ class NaveeBleManager(private val context: Context) {
             for (data in writeQueue) {
                 writeCharacteristicInternal(data)
                 withTimeoutOrNull(1500) { writeComplete.receive() }
-                delay(30) // pace writes; the scooter's BLE stack drops back-to-back writes
+                delay(30)
             }
         }
     }
@@ -147,8 +149,6 @@ class NaveeBleManager(private val context: Context) {
             val device = result.device
             val name = device.name ?: return
 
-            // Match any Navee device: name starting with "Navee", "NV", or "ST3"
-            // (case-insensitive). This is how the official app does it.
             if (!name.startsWith("Navee", ignoreCase = true) &&
                 !name.startsWith("NV", ignoreCase = true) &&
                 !name.startsWith("ST3", ignoreCase = true)
@@ -178,8 +178,7 @@ class NaveeBleManager(private val context: Context) {
         scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
-                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
-                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
+                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all.")
                 disconnect()
             }
         }
@@ -192,8 +191,7 @@ class NaveeBleManager(private val context: Context) {
             when (newState) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        log("ERROR: GATT error status=$status " +
-                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
+                        log("ERROR: GATT error status=$status")
                     }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
@@ -214,8 +212,7 @@ class NaveeBleManager(private val context: Context) {
             scope.launch {
                 delay(SERVICE_DISCOVERY_TIMEOUT_MS)
                 if (_connectionState.value == ConnectionState.CONNECTING) {
-                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms. " +
-                        "Known Android issue with stale GATT cache — disconnecting so you can retry.")
+                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms.")
                     disconnect()
                 }
             }
