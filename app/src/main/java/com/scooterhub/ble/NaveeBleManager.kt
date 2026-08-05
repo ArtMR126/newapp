@@ -94,8 +94,7 @@ class NaveeBleManager(private val context: Context) {
         scope.launch {
             delay(SCAN_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.SCANNING) {
-                log("scan timed out after ${SCAN_TIMEOUT_MS}ms with no PID match — see adv lines above. " +
-                    "Either the scooter isn't advertising (screen asleep / already paired elsewhere) or our PID filter is wrong.")
+                log("scan timed out after ${SCAN_TIMEOUT_MS}ms with no device match — scooter not advertising or out of range")
                 btAdapter.bluetoothLeScanner?.stopScan(scanCallback)
                 _connectionState.value = ConnectionState.DISCONNECTED
             }
@@ -141,19 +140,20 @@ class NaveeBleManager(private val context: Context) {
     private val scanCallback = object : android.bluetooth.le.ScanCallback() {
         @Suppress("MissingPermission")
         override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult) {
-            val rawBytes = result.scanRecord?.bytes
-            val pidValue = NaveeProtocol.extractPID(rawBytes)
-            // Log every advertisement we see while scanning, matched or not — this is the
-            // key diagnostic when a connect attempt hangs: confirm we're targeting the
-            // right physical device before worrying about GATT.
-            log(
-                "adv name=${result.device.name} addr=${result.device.address} rssi=${result.rssi} " +
-                    "pidMatch=$pidValue raw=${rawBytes?.joinToString(" ") { "%02X".format(it) }}"
-            )
-            if (pidValue == null) return
             val device = result.device
+            val name = device.name ?: return
+            
+            // Match any Navee device: name starting with "Navee", "NV", or "ST3"
+            // (case-insensitive). This is how the official app does it.
+            if (!name.startsWith("Navee", ignoreCase = true) &&
+                !name.startsWith("NV", ignoreCase = true) &&
+                !name.startsWith("ST3", ignoreCase = true)
+            ) {
+                return
+            }
+            
+            log("FOUND: name=$name addr=${device.address}")
             adapter()?.bluetoothLeScanner?.stopScan(this)
-            _pid.value = pidValue
             _macAddress.value = device.address
             prefs.edit().putString("last_mac", device.address).apply()
             connectTo(device)
@@ -175,7 +175,7 @@ class NaveeBleManager(private val context: Context) {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
                 log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
-                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
+                    "Likely scooter unreachable/asleep/already connected elsewhere.")
                 disconnect()
             }
         }
@@ -189,7 +189,7 @@ class NaveeBleManager(private val context: Context) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         log("ERROR: GATT error status=$status " +
-                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
+                            "(133=generic/unreachable, 8=timeout, 19=peer terminated)")
                     }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
