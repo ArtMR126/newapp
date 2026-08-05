@@ -44,15 +44,18 @@ class NaveeBleManager(private val context: Context) {
 
     fun startScan() {
         val lastMac = prefs.getString("last_mac", null)
-        if (lastMac != null) {
-            _connectionState.value = ConnectionState.CONNECTING
-            val device = adapter()?.getRemoteDevice(lastMac)
-            if (device != null) {
-                device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-                return
-            }
+        val device = lastMac?.let { adapter()?.getRemoteDevice(it) }
+        if (device != null) {
+            connectTo(device)
+        } else {
+            startBleScan()
         }
-        startBleScan()
+    }
+
+    /** Forget the cached MAC and force a fresh scan next time — use this if a saved
+     *  address turns out to be stale or wrong. */
+    fun forgetSavedDevice() {
+        prefs.edit().remove("last_mac").apply()
     }
 
     @Suppress("MissingPermission")
@@ -105,22 +108,48 @@ class NaveeBleManager(private val context: Context) {
     private val scanCallback = object : android.bluetooth.le.ScanCallback() {
         @Suppress("MissingPermission")
         override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult) {
-            val pidValue = NaveeProtocol.extractPID(result.scanRecord?.bytes) ?: return
+            val rawBytes = result.scanRecord?.bytes
+            val pidValue = NaveeProtocol.extractPID(rawBytes)
+            Log.i(
+                TAG,
+                "adv name=${result.device.name} addr=${result.device.address} rssi=${result.rssi} " +
+                    "pidMatch=$pidValue raw=${rawBytes?.joinToString(" ") { "%02X".format(it) }}"
+            )
+            if (pidValue == null) return
             val device = result.device
             adapter()?.bluetoothLeScanner?.stopScan(this)
             _pid.value = pidValue
             _macAddress.value = device.address
             prefs.edit().putString("last_mac", device.address).apply()
-            _connectionState.value = ConnectionState.CONNECTING
-            device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            connectTo(device)
+        }
+    }
+
+    @Suppress("MissingPermission")
+    private fun connectTo(device: BluetoothDevice) {
+        _connectionState.value = ConnectionState.CONNECTING
+        Log.i(TAG, "connectGatt -> ${device.address}")
+        bluetoothGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        scope.launch {
+            delay(CONNECT_TIMEOUT_MS)
+            if (_connectionState.value == ConnectionState.CONNECTING) {
+                Log.e(TAG, "connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
+                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
+                disconnect()
+            }
         }
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
         @Suppress("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            Log.i(TAG, "onConnectionStateChange status=$status newState=$newState")
             when (newState) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        Log.e(TAG, "GATT error status=$status " +
+                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
+                    }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
                     gatt.close()
@@ -177,5 +206,6 @@ class NaveeBleManager(private val context: Context) {
 
     companion object {
         private const val TAG = "NaveeBLE"
+        private const val CONNECT_TIMEOUT_MS = 15_000L
     }
 }
