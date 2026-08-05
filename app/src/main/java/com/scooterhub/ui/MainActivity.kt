@@ -18,6 +18,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repo: ScooterRepository
     private val rawLog = StringBuilder()
+    private val debugLog = StringBuilder()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -72,6 +73,12 @@ class MainActivity : AppCompatActivity() {
                 binding.telemetryText.text =
                     "battery: ${t.battery}%\nvoltage: ${t.batteryVoltage} mV\nspeed: ${t.speed}\n" +
                     "trip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
+            }
+        }
+        lifecycleScope.launch {
+            repo.ble.debugLog.collect { msg ->
+                debugLog.insert(0, msg + "\n")
+                binding.debugLogText.text = debugLog.toString()
             }
         }
         lifecycleScope.launch {
