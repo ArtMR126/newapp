@@ -39,12 +39,22 @@ class NaveeBleManager(private val context: Context) {
     private val _rawFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
     val rawFrames: SharedFlow<ByteArray> = _rawFrames
 
+    /** Human-readable debug trace, shown directly in the UI — no Logcat/adb needed. */
+    private val _debugLog = MutableSharedFlow<String>(extraBufferCapacity = 128)
+    val debugLog: SharedFlow<String> = _debugLog
+
+    private fun log(msg: String) {
+        Log.i(TAG, msg)
+        _debugLog.tryEmit(msg)
+    }
+
     private fun adapter(): BluetoothAdapter? =
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
     fun startScan() {
         val lastMac = prefs.getString("last_mac", null)
         val device = lastMac?.let { adapter()?.getRemoteDevice(it) }
+        log("startScan: lastMac=$lastMac")
         if (device != null) {
             connectTo(device)
         } else {
@@ -56,17 +66,40 @@ class NaveeBleManager(private val context: Context) {
      *  address turns out to be stale or wrong. */
     fun forgetSavedDevice() {
         prefs.edit().remove("last_mac").apply()
+        log("forgot saved device")
     }
 
     @Suppress("MissingPermission")
     private fun startBleScan() {
-        val scanner = adapter()?.bluetoothLeScanner ?: run {
-            Log.e(TAG, "BLE scanner not available")
+        val btAdapter = adapter()
+        if (btAdapter == null) {
+            log("ERROR: BluetoothAdapter is null — Bluetooth not supported?")
             return
         }
+        if (!btAdapter.isEnabled) {
+            log("ERROR: Bluetooth is turned OFF on this phone. Turn it on and try again.")
+            return
+        }
+        val scanner = btAdapter.bluetoothLeScanner
+        if (scanner == null) {
+            log("ERROR: bluetoothLeScanner is null (BT off or adapter in a bad state)")
+            return
+        }
+        log("starting BLE scan...")
         _connectionState.value = ConnectionState.SCANNING
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         scanner.startScan(null, settings, scanCallback)
+
+        // If nothing matches within 20s, say so explicitly instead of scanning forever silently.
+        scope.launch {
+            delay(SCAN_TIMEOUT_MS)
+            if (_connectionState.value == ConnectionState.SCANNING) {
+                log("scan timed out after ${SCAN_TIMEOUT_MS}ms with no PID match — see adv lines above. " +
+                    "Either the scooter isn't advertising (screen asleep / already paired elsewhere) or our PID filter is wrong.")
+                btAdapter.bluetoothLeScanner?.stopScan(scanCallback)
+                _connectionState.value = ConnectionState.DISCONNECTED
+            }
+        }
     }
 
     @Suppress("MissingPermission")
@@ -110,8 +143,10 @@ class NaveeBleManager(private val context: Context) {
         override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult) {
             val rawBytes = result.scanRecord?.bytes
             val pidValue = NaveeProtocol.extractPID(rawBytes)
-            Log.i(
-                TAG,
+            // Log every advertisement we see while scanning, matched or not — this is the
+            // key diagnostic when a connect attempt hangs: confirm we're targeting the
+            // right physical device before worrying about GATT.
+            log(
                 "adv name=${result.device.name} addr=${result.device.address} rssi=${result.rssi} " +
                     "pidMatch=$pidValue raw=${rawBytes?.joinToString(" ") { "%02X".format(it) }}"
             )
@@ -123,17 +158,23 @@ class NaveeBleManager(private val context: Context) {
             prefs.edit().putString("last_mac", device.address).apply()
             connectTo(device)
         }
+
+        override fun onScanFailed(errorCode: Int) {
+            log("ERROR: scan failed, errorCode=$errorCode " +
+                "(1=already started, 2=app registration failed, 3=internal error, 4=feature unsupported, 5=too many scans)")
+            _connectionState.value = ConnectionState.DISCONNECTED
+        }
     }
 
     @Suppress("MissingPermission")
     private fun connectTo(device: BluetoothDevice) {
         _connectionState.value = ConnectionState.CONNECTING
-        Log.i(TAG, "connectGatt -> ${device.address}")
+        log("connectGatt -> ${device.address}")
         bluetoothGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
-                Log.e(TAG, "connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
+                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
                     "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
                 disconnect()
             }
@@ -143,11 +184,11 @@ class NaveeBleManager(private val context: Context) {
     private val gattCallback = object : BluetoothGattCallback() {
         @Suppress("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-            Log.i(TAG, "onConnectionStateChange status=$status newState=$newState")
+            log("onConnectionStateChange status=$status newState=$newState")
             when (newState) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        Log.e(TAG, "GATT error status=$status " +
+                        log("ERROR: GATT error status=$status " +
                             "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
                     }
                     writeJob?.cancel()
@@ -156,6 +197,7 @@ class NaveeBleManager(private val context: Context) {
                     bluetoothGatt = null
                 }
                 BluetoothProfile.STATE_CONNECTED -> {
+                    log("GATT connected, requesting MTU...")
                     bluetoothGatt = gatt
                     gatt.requestMtu(247)
                 }
@@ -163,21 +205,25 @@ class NaveeBleManager(private val context: Context) {
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            log("MTU changed to $mtu (status=$status), discovering services...")
             gatt.discoverServices()
         }
 
         @Suppress("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                Log.e(TAG, "Service discovery failed: $status")
+                log("ERROR: service discovery failed, status=$status")
                 return
             }
+            log("services discovered: ${gatt.services.joinToString(", ") { it.uuid.toString() }}")
             val service = gatt.getService(NaveeProtocol.SERVICE_UUID) ?: run {
-                Log.e(TAG, "Navee service not found!")
+                log("ERROR: Navee service ${NaveeProtocol.SERVICE_UUID} not found among discovered services!")
                 return
             }
             writeChar = service.getCharacteristic(NaveeProtocol.WRITE_CHAR_UUID)
             notifyChar = service.getCharacteristic(NaveeProtocol.NOTIFY_CHAR_UUID)
+            if (writeChar == null) log("ERROR: write characteristic ${NaveeProtocol.WRITE_CHAR_UUID} not found")
+            if (notifyChar == null) log("ERROR: notify characteristic ${NaveeProtocol.NOTIFY_CHAR_UUID} not found")
             notifyChar?.let { char ->
                 gatt.setCharacteristicNotification(char, true)
                 char.getDescriptor(NaveeProtocol.CCCD_UUID)?.let { descriptor ->
@@ -185,6 +231,7 @@ class NaveeBleManager(private val context: Context) {
                     gatt.writeDescriptor(descriptor)
                 }
             }
+            log("connected + subscribed, ready")
             _connectionState.value = ConnectionState.CONNECTED
             startWriteProcessor()
         }
@@ -207,5 +254,6 @@ class NaveeBleManager(private val context: Context) {
     companion object {
         private const val TAG = "NaveeBLE"
         private const val CONNECT_TIMEOUT_MS = 15_000L
+        private const val SCAN_TIMEOUT_MS = 20_000L
     }
 }
