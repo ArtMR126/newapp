@@ -66,13 +66,22 @@ class ScooterRepository(context: Context) {
     }
 
     private fun startAuthThenPoll() {
-        if (!auth.hasCredentials()) {
-            Log.e(TAG, "No stored credentials for this scooter — call auth.saveCredentials() once, " +
-                "with the deviceId/postAuthParams captured from a real pairing session. " +
-                "See docs/PROTOCOL.md, 'Pairing credentials'.")
-            return
+        scope.launch {
+            if (auth.hasCredentials()) {
+                ble.uiLog("Authenticating...")
+                auth.buildAuthRequest()?.let { ble.send(it) }
+                delay(5000)
+                if (!_authenticated.value) {
+                    ble.uiLog("Auth timeout — starting polling anyway (telemetry doesn't require auth on this firmware)")
+                }
+            } else {
+                ble.uiLog("No credentials configured — polling telemetry without auth (settings writes will likely fail until auth is set up)")
+            }
+            // Telemetry/status polling works without authentication on this firmware —
+            // auth is only required for write/settings commands. Always poll, same as
+            // the original app's startAuthThenPoll().
+            startPolling()
         }
-        auth.buildAuthRequest()?.let { ble.send(it) }
     }
 
     private fun startPolling() {
