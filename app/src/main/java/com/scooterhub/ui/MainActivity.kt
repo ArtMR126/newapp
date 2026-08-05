@@ -52,6 +52,11 @@ class MainActivity : AppCompatActivity() {
             clipboard.setPrimaryClip(ClipData.newPlainText("debug log", debugLog.toString()))
             Toast.makeText(this, "Log copied — paste it as a message", Toast.LENGTH_SHORT).show()
         }
+        binding.copyRawButton.setOnClickListener {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("raw frames", rawLog.toString()))
+            Toast.makeText(this, "Raw frames copied — paste as a message", Toast.LENGTH_SHORT).show()
+        }
 
         observeState()
     }
