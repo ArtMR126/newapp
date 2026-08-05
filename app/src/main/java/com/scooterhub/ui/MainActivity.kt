@@ -22,6 +22,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repo: ScooterRepository
     private val rawLog = StringBuilder()
     private val debugLog = StringBuilder()
+    private var currentPowerWatts: Double = 0.0
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -90,12 +91,13 @@ class MainActivity : AppCompatActivity() {
             repo.telemetry.collect { t ->
                 binding.telemetryText.text =
                     "battery: ${t.battery}%\nvoltage: ${t.batteryVoltage} mV\ncurrent: ${t.batteryCurrent} mA\n" +
-                    "speed: ${t.speed}\ntrip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
+                    "speed: ${t.speed}\ntrip: ${t.tripMileage}\ntotal: ${t.totalMileage}\n" +
+                    "power: %.2f W".format(currentPowerWatts)
             }
         }
         lifecycleScope.launch {
             repo.estimatedMotorPowerWatts.collect { watts ->
-                binding.powerText.text = "power: %.2f W".format(watts)
+                currentPowerWatts = watts
             }
         }
         lifecycleScope.launch {
