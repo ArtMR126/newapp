@@ -5,11 +5,6 @@ import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-/**
- * Combines BLE transport + auth + protocol parsing into one place the UI layer
- * can observe. This is the piece the three original apps each did separately —
- * one connection, one auth handshake, all telemetry in one stream.
- */
 class ScooterRepository(context: Context) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     val ble = NaveeBleManager(context)
@@ -30,17 +25,9 @@ class ScooterRepository(context: Context) {
     private val _authenticated = MutableStateFlow(false)
     val authenticated: StateFlow<Boolean> = _authenticated
 
-    /** Odometer in a UI-friendly unit. Confirm scale (meters vs 10m units) once
-     *  you can compare a live reading against the scooter's own display. */
     val totalKm: StateFlow<Double> = telemetry.map { it.totalMileage / 1000.0 }
         .stateIn(scope, SharingStarted.Eagerly, 0.0)
 
-    /**
-     * Motor power estimate = pack voltage * pack current.
-     * NOTE: current is NOT currently decoded from any known frame (see docs/PROTOCOL.md,
-     * "Open questions"). This returns null until CMD_BATTERY (or another frame) is decoded
-     * and wired in. Do not treat this as implemented yet.
-     */
     val estimatedMotorPowerWatts: StateFlow<Double?> = MutableStateFlow(null)
 
     private var pollingJob: Job? = null
@@ -77,9 +64,6 @@ class ScooterRepository(context: Context) {
             } else {
                 ble.uiLog("No credentials configured — polling telemetry without auth (settings writes will likely fail until auth is set up)")
             }
-            // Telemetry/status polling works without authentication on this firmware —
-            // auth is only required for write/settings commands. Always poll, same as
-            // the original app's startAuthThenPoll().
             startPolling()
         }
     }
@@ -94,7 +78,6 @@ class ScooterRepository(context: Context) {
         }
     }
 
-    /** Send once to probe the still-undecoded detailed battery frame; watch Logcat / rawFrames. */
     fun requestDetailedBattery() {
         ble.send(NaveeProtocol.batteryRequest())
     }
@@ -128,12 +111,11 @@ class ScooterRepository(context: Context) {
                 .toByteArray().toString(Charsets.US_ASCII)
             NaveeProtocol.CMD_FIRMWARE -> _firmware.value = frame.data.drop(1).takeWhile { it != 0.toByte() }
                 .toByteArray().toString(Charsets.US_ASCII)
-            NaveeProtocol.CMD_BATTERY -> Log.i(TAG, "Detailed battery frame (undecoded): " +
+            NaveeProtocol.CMD_BATTERY -> ble.uiLog("BATTERY raw (${frame.data.size} bytes): " +
                 frame.data.joinToString(" ") { "%02X".format(it) })
         }
     }
 
-    // --- Settings passthrough ---
     fun setLock(locked: Boolean) = ble.send(NaveeProtocol.setLock(locked))
     fun setCruise(on: Boolean) = ble.send(NaveeProtocol.setCruise(on))
     fun setSpeedMode(eco: Boolean) =
