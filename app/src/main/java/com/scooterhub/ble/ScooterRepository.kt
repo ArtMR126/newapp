@@ -87,6 +87,14 @@ class ScooterRepository(context: Context) {
         ble.send(NaveeProtocol.batteryRequest())
     }
 
+    fun requestBatterySn() {
+        ble.send(NaveeProtocol.batterySnRequest())
+    }
+
+    fun requestDriveInfo() {
+        ble.send(NaveeProtocol.driveInfoRequest())
+    }
+
     private fun handleFrame(frame: NaveeProtocol.ParsedFrame) {
         when (frame.cmd) {
             NaveeProtocol.CMD_AUTH -> {
@@ -126,6 +134,16 @@ class ScooterRepository(context: Context) {
                         "health=${detail.batteryHealth}% cycles=${detail.chargeTimes} charging=${detail.chargingState} " +
                         "made=${detail.generationDate}")
                 }
+            }
+            NaveeProtocol.CMD_BATTERY_SN -> {
+                val hex = frame.data.joinToString(" ") { "%02X".format(it) }
+                val ascii = frame.data.map { it.toInt().toChar() }
+                    .filter { it.code in 32..126 }.joinToString("")
+                ble.uiLog("BATTERY_SN raw (${frame.data.size} bytes): $hex  ascii=\"$ascii\"")
+            }
+            NaveeProtocol.CMD_DRIVE_INFO -> {
+                ble.uiLog("DRIVE_INFO raw (${frame.data.size} bytes): " +
+                    frame.data.joinToString(" ") { "%02X".format(it) })
             }
         }
     }
