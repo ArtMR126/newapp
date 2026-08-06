@@ -44,7 +44,12 @@ object NaveeProtocol {
     const val CMD_MAX_SPEED: Byte = 0x6E       // 110
     const val CMD_SET_PARAMS: Byte = 0x6F      // 111 (post-auth params blob)
     const val CMD_STATUS: Byte = 0x70          // 112
+    const val CMD_DRIVE_INFO: Byte = 0x71      // 113 -- "读取行驶" in official app, purpose unclear, worth probing
     const val CMD_BATTERY: Byte = 0x72         // 114 -- defined but NOT yet decoded, see docs/PROTOCOL.md
+    const val CMD_BATTERY_SN: Byte = 0x75      // 117 -- "读取电池SN" = read BATTERY serial number (distinct
+                                                // from CMD_SERIAL/0x74, which is the VEHICLE serial). NEW.
+    const val CMD_DEVICE_TYPE: Byte = 0x7B     // 123 -- NEW, observed live: responds 0xFF = "unrecognized"
+                                                // on a mismatched controller/BMS combo. See docs/PROTOCOL.md.
     const val CMD_FIRMWARE: Byte = 0x73        // 115
     const val CMD_SERIAL: Byte = 0x74          // 116
     const val CMD_DRIVE_HISTORY: Byte = 0x76   // 118
@@ -75,6 +80,8 @@ object NaveeProtocol {
     fun serialRequest() = buildFrame(CMD_SERIAL)
     fun firmwareRequest() = buildFrame(CMD_FIRMWARE)
     fun batteryRequest() = buildFrame(CMD_BATTERY)
+    fun batterySnRequest() = buildFrame(CMD_BATTERY_SN)
+    fun driveInfoRequest() = buildFrame(CMD_DRIVE_INFO)
 
     fun setLock(locked: Boolean) = buildFrame(CMD_LOCK, byteArrayOf(if (locked) 1 else 0))
     fun setCruise(on: Boolean) = buildFrame(CMD_CRUISE, byteArrayOf(if (on) 1 else 0))
