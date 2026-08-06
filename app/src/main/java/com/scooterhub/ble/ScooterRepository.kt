@@ -25,14 +25,12 @@ class ScooterRepository(context: Context) {
     private val _authenticated = MutableStateFlow(false)
     val authenticated: StateFlow<Boolean> = _authenticated
 
+    private val _batteryDetail = MutableStateFlow<BatteryDetail?>(null)
+    val batteryDetail: StateFlow<BatteryDetail?> = _batteryDetail
+
     val totalKm: StateFlow<Double> = telemetry.map { it.totalMileage / 1000.0 }
         .stateIn(scope, SharingStarted.Eagerly, 0.0)
 
-    /**
-     * Motor/pack power = pack voltage (mV) * pack current (mA) / 1e6 = watts.
-     * Confirmed against a real device: batteryVoltage and batteryCurrent both match the
-     * official app's "Battery info" screen (voltage ~47.7V, current ~20-30mA at idle).
-     */
     val estimatedMotorPowerWatts: StateFlow<Double> = telemetry
         .map { (it.batteryVoltage.toDouble() / 1000.0) * (it.batteryCurrent.toDouble() / 1000.0) }
         .stateIn(scope, SharingStarted.Eagerly, 0.0)
@@ -119,8 +117,16 @@ class ScooterRepository(context: Context) {
                 .toByteArray().toString(Charsets.US_ASCII)
             NaveeProtocol.CMD_FIRMWARE -> _firmware.value = frame.data.drop(1).takeWhile { it != 0.toByte() }
                 .toByteArray().toString(Charsets.US_ASCII)
-            NaveeProtocol.CMD_BATTERY -> ble.uiLog("BATTERY raw (${frame.data.size} bytes): " +
-                frame.data.joinToString(" ") { "%02X".format(it) })
+            NaveeProtocol.CMD_BATTERY -> {
+                ble.uiLog("BATTERY raw (${frame.data.size} bytes): " +
+                    frame.data.joinToString(" ") { "%02X".format(it) })
+                parseBatteryDetail(frame.data)?.let { detail ->
+                    _batteryDetail.value = detail
+                    ble.uiLog("BATTERY parsed: charge=${detail.batteryCharge}% temp=${detail.batteryTemp}°C " +
+                        "health=${detail.batteryHealth}% cycles=${detail.chargeTimes} charging=${detail.chargingState} " +
+                        "made=${detail.generationDate}")
+                }
+            }
         }
     }
 
