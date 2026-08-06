@@ -26,11 +26,64 @@ data class ScooterTelemetry(
     val tripMileage: Int = 0,      // meters, current trip
 )
 
-/** Placeholder for CMD_BATTERY (0x72) response — layout not yet reverse engineered.
- *  See docs/PROTOCOL.md "Open questions" for how to capture and decode it. */
+/**
+ * CMD_BATTERY (0x72) response layout — confirmed against the official app's own parser
+ * (offsets match exactly what it uses to populate its "battery info" screen).
+ * NOT yet verified against real bytes from a device, since every scooter tested so far
+ * (ST3 Pro dashboard, regardless of attached BMS) returns nothing for this command at all —
+ * see docs/PROTOCOL.md "Device/BMS type identification" for why.
+ */
 data class BatteryDetail(
-    val raw: ByteArray,
+    val batteryStatus: Int,
+    val batteryCharge: Int,        // percent
+    val batteryVoltage: Int,
+    val batteryCurrent: Int,
+    val batteryHealth: Int,
+    val batteryTemp: Int,
+    val chargingState: Int,
+    val chargeTimes: Int,          // charge cycles
+    val energyThroughput: Int,
+    val capacityThroughput: Int,
+    val deepDischarge: Int,
+    val selfDischargeRate: Int,
+    val ratedCapacity: Int,
+    val generationDate: String,    // "20YY-MM-DD"
+    val extremeWeatherChargingTime: Int,
 )
+
+private fun ByteArray.readIntBE(offset: Int, len: Int, signed: Boolean): Int {
+    if (size < offset + len) return 0
+    var result = 0
+    for (i in 0 until len) result = (result shl 8) or (this[offset + i].toInt() and 0xFF)
+    if (signed && len < 4) {
+        val signBit = 1 shl (len * 8 - 1)
+        if (result and signBit != 0) result -= (1 shl (len * 8))
+    }
+    return result
+}
+
+fun parseBatteryDetail(data: ByteArray): BatteryDetail? {
+    if (data.size < 29) return null
+    return BatteryDetail(
+        batteryStatus = data.readIntBE(0, 1, false),
+        batteryCharge = data.readIntBE(1, 1, false),
+        batteryVoltage = data.readIntBE(2, 4, false),
+        batteryCurrent = data.readIntBE(6, 4, false),
+        batteryHealth = data.readIntBE(10, 1, false),
+        batteryTemp = data.readIntBE(11, 1, false),
+        chargingState = data.readIntBE(12, 1, false),
+        chargeTimes = data.readIntBE(13, 2, false),
+        energyThroughput = data.readIntBE(15, 3, true),
+        capacityThroughput = data.readIntBE(18, 2, true),
+        deepDischarge = data.readIntBE(20, 2, true),
+        selfDischargeRate = data.readIntBE(22, 1, false),
+        ratedCapacity = data.readIntBE(23, 2, true),
+        generationDate = "20%02d-%02d-%02d".format(
+            data.readIntBE(25, 1, false), data.readIntBE(26, 1, false), data.readIntBE(27, 1, false)
+        ),
+        extremeWeatherChargingTime = if (data.size >= 36) data.readIntBE(34, 2, true) else 0,
+    )
+}
 
 private fun ByteArray.readU8(index: Int): Int =
     if (size > index) this[index].toInt() and 0xFF else 0
