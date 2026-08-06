@@ -25,6 +25,18 @@
         android:text="Request detailed battery (raw log)" />
 
     <Button
+        android:id="@+id/requestBatterySnButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Request battery SN (0x75, new)" />
+
+    <Button
+        android:id="@+id/requestDriveInfoButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Request drive info (0x71, new)" />
+
+    <Button
         android:id="@+id/forgetButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -55,6 +67,15 @@
         android:fontFamily="monospace"
         android:textSize="14sp"
         android:text="battery: --\nvoltage: --\nspeed: --\ntrip: --\ntotal: --" />
+
+    <TextView
+        android:id="@+id/powerText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:textSize="16sp"
+        android:textColor="#66CCFF"
+        android:text="power: -- W" />
 
     <View
         android:layout_width="match_parent"
