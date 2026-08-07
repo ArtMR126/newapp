@@ -35,11 +35,9 @@ class NaveeBleManager(private val context: Context) {
     private val _incomingFrames = MutableSharedFlow<NaveeProtocol.ParsedFrame>(extraBufferCapacity = 64)
     val incomingFrames: SharedFlow<NaveeProtocol.ParsedFrame> = _incomingFrames
 
-    /** Every raw notification, undecoded — useful while reverse engineering CMD_BATTERY etc. */
     private val _rawFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
     val rawFrames: SharedFlow<ByteArray> = _rawFrames
 
-    /** Human-readable debug trace, shown directly in the UI — no Logcat/adb needed. */
     private val _debugLog = MutableSharedFlow<String>(extraBufferCapacity = 128)
     val debugLog: SharedFlow<String> = _debugLog
 
@@ -48,7 +46,6 @@ class NaveeBleManager(private val context: Context) {
         _debugLog.tryEmit(msg)
     }
 
-    /** Public hook so ScooterRepository etc. can surface messages in the same on-screen log. */
     fun uiLog(msg: String) = log(msg)
 
     private fun adapter(): BluetoothAdapter? =
@@ -69,8 +66,6 @@ class NaveeBleManager(private val context: Context) {
         }
     }
 
-    /** Forget the cached MAC and force a fresh scan next time — use this if a saved
-     *  address turns out to be stale or wrong. */
     fun forgetSavedDevice() {
         prefs.edit().remove("last_mac").apply()
         log("forgot saved device")
@@ -100,7 +95,8 @@ class NaveeBleManager(private val context: Context) {
         scope.launch {
             delay(SCAN_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.SCANNING) {
-                log("scan timed out after ${SCAN_TIMEOUT_MS}ms with no device match — scooter not advertising or out of range")
+                log("scan timed out after ${SCAN_TIMEOUT_MS}ms with no PID match — see adv lines above. " +
+                    "Either the scooter isn't advertising (screen asleep / already paired elsewhere) or our PID filter is wrong.")
                 btAdapter.bluetoothLeScanner?.stopScan(scanCallback)
                 _connectionState.value = ConnectionState.DISCONNECTED
             }
@@ -120,7 +116,12 @@ class NaveeBleManager(private val context: Context) {
         _pid.value = null
     }
 
+    private val statusRequestBytes = NaveeProtocol.statusRequest()
+
     fun send(data: ByteArray) {
+        if (!data.contentEquals(statusRequestBytes)) {
+            log("SEND queued: ${data.joinToString(" ") { "%02X".format(it) }}")
+        }
         writeQueue.trySend(data)
     }
 
@@ -136,11 +137,18 @@ class NaveeBleManager(private val context: Context) {
 
     @Suppress("MissingPermission")
     private fun writeCharacteristicInternal(data: ByteArray) {
-        val gatt = bluetoothGatt ?: return
-        val char = writeChar ?: return
+        val gatt = bluetoothGatt ?: run {
+            log("ERROR: write attempted but bluetoothGatt is null")
+            return
+        }
+        val char = writeChar ?: run {
+            log("ERROR: write attempted but writeChar is null")
+            return
+        }
         char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         char.value = data
-        gatt.writeCharacteristic(char)
+        val ok = gatt.writeCharacteristic(char)
+        if (!ok) log("ERROR: gatt.writeCharacteristic() returned false for ${data.joinToString(" ") { "%02X".format(it) }}")
     }
 
     private val scanCallback = object : android.bluetooth.le.ScanCallback() {
@@ -250,6 +258,9 @@ class NaveeBleManager(private val context: Context) {
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                log("ERROR: characteristic write failed, status=$status")
+            }
             writeComplete.trySend(Unit)
         }
 
