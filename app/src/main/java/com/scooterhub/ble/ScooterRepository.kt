@@ -91,6 +91,10 @@ class ScooterRepository(context: Context) {
         ble.send(NaveeProtocol.batterySnRequest())
     }
 
+    fun requestBatteryExtra() {
+        ble.send(NaveeProtocol.batteryExtraRequest())
+    }
+
     fun requestDriveInfo() {
         ble.send(NaveeProtocol.driveInfoRequest())
     }
@@ -140,6 +144,13 @@ class ScooterRepository(context: Context) {
                 val ascii = frame.data.map { it.toInt().toChar() }
                     .filter { it.code in 32..126 }.joinToString("")
                 ble.uiLog("BATTERY_SN raw (${frame.data.size} bytes): $hex  ascii=\"$ascii\"")
+            }
+            NaveeProtocol.CMD_BATTERY_EXTRA -> {
+                val hex = frame.data.joinToString(" ") { "%02X".format(it) }
+                val temperatureState = frame.data.getOrNull(0)?.toInt()?.and(0xFF)
+                val currentState = frame.data.getOrNull(1)?.toInt()?.and(0xFF)
+                ble.uiLog("BATTERY_EXTRA raw (${frame.data.size} bytes): $hex  " +
+                    "temperatureState=$temperatureState currentState=$currentState")
             }
             NaveeProtocol.CMD_DRIVE_INFO -> {
                 ble.uiLog("DRIVE_INFO raw (${frame.data.size} bytes): " +
