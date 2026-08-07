@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
         binding.connectButton.setOnClickListener { requestPermissionsAndConnect() }
         binding.requestBatteryButton.setOnClickListener { repo.requestDetailedBattery() }
         binding.requestBatterySnButton.setOnClickListener { repo.requestBatterySn() }
+        binding.requestBatteryExtraButton.setOnClickListener { repo.requestBatteryExtra() }
         binding.requestDriveInfoButton.setOnClickListener { repo.requestDriveInfo() }
         binding.forgetButton.setOnClickListener {
             repo.ble.forgetSavedDevice()
@@ -92,7 +93,7 @@ class MainActivity : AppCompatActivity() {
             repo.telemetry.collect { t ->
                 binding.telemetryText.text =
                     "battery: ${t.battery}%\nvoltage: ${t.batteryVoltage} mV\ncurrent: ${t.batteryCurrent} mA\n" +
-                    "speed: ${t.speed}\ntrip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
+                    "range: ${t.remainRange} km\nspeed: ${t.speed}\ntrip: ${t.tripMileage}\ntotal: ${t.totalMileage}"
             }
         }
         lifecycleScope.launch {
