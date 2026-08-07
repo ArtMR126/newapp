@@ -28,7 +28,13 @@
         android:id="@+id/requestBatterySnButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Request battery SN (0x75, new)" />
+        android:text="Request battery SN (0x75)" />
+
+    <Button
+        android:id="@+id/requestBatteryExtraButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Request battery temp state (0x79, new)" />
 
     <Button
         android:id="@+id/requestDriveInfoButton"
