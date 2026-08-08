@@ -129,8 +129,9 @@ class NaveeBleManager(private val context: Context) {
         writeJob = scope.launch {
             for (data in writeQueue) {
                 writeCharacteristicInternal(data)
-                withTimeoutOrNull(1500) { writeComplete.receive() }
-                delay(30)
+                // No writeComplete wait: WRITE_TYPE_NO_RESPONSE never triggers
+                // onCharacteristicWrite, so waiting for it would just burn 1.5s per command.
+                delay(30) // pace writes; the scooter's BLE stack drops back-to-back writes
             }
         }
     }
@@ -145,7 +146,7 @@ class NaveeBleManager(private val context: Context) {
             log("ERROR: write attempted but writeChar is null")
             return
         }
-        char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         char.value = data
         val ok = gatt.writeCharacteristic(char)
         if (!ok) log("ERROR: gatt.writeCharacteristic() returned false for ${data.joinToString(" ") { "%02X".format(it) }}")
@@ -186,7 +187,8 @@ class NaveeBleManager(private val context: Context) {
         scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
-                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all.")
+                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
+                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
                 disconnect()
             }
         }
@@ -199,7 +201,8 @@ class NaveeBleManager(private val context: Context) {
             when (newState) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        log("ERROR: GATT error status=$status")
+                        log("ERROR: GATT error status=$status " +
+                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
                     }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
@@ -220,7 +223,8 @@ class NaveeBleManager(private val context: Context) {
             scope.launch {
                 delay(SERVICE_DISCOVERY_TIMEOUT_MS)
                 if (_connectionState.value == ConnectionState.CONNECTING) {
-                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms.")
+                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms. " +
+                        "Known Android issue with stale GATT cache — disconnecting so you can retry.")
                     disconnect()
                 }
             }
