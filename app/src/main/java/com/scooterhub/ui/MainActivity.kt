@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         repo = ScooterRepository(applicationContext)
+        repo.ble.uiLog("=== BUILD MARKER: v3-write-type-no-response-fix ===")
 
         binding.connectButton.setOnClickListener { requestPermissionsAndConnect() }
         binding.requestBatteryButton.setOnClickListener { repo.requestDetailedBattery() }
