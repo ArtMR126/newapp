@@ -129,9 +129,7 @@ class NaveeBleManager(private val context: Context) {
         writeJob = scope.launch {
             for (data in writeQueue) {
                 writeCharacteristicInternal(data)
-                // No writeComplete wait: WRITE_TYPE_NO_RESPONSE never triggers
-                // onCharacteristicWrite, so waiting for it would just burn 1.5s per command.
-                delay(30) // pace writes; the scooter's BLE stack drops back-to-back writes
+                delay(30)
             }
         }
     }
@@ -223,8 +221,7 @@ class NaveeBleManager(private val context: Context) {
             scope.launch {
                 delay(SERVICE_DISCOVERY_TIMEOUT_MS)
                 if (_connectionState.value == ConnectionState.CONNECTING) {
-                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms. " +
-                        "Known Android issue with stale GATT cache — disconnecting so you can retry.")
+                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms.")
                     disconnect()
                 }
             }
@@ -245,19 +242,33 @@ class NaveeBleManager(private val context: Context) {
             notifyChar = service.getCharacteristic(NaveeProtocol.NOTIFY_CHAR_UUID)
             if (writeChar == null) log("ERROR: write characteristic ${NaveeProtocol.WRITE_CHAR_UUID} not found")
             if (notifyChar == null) log("ERROR: notify characteristic ${NaveeProtocol.NOTIFY_CHAR_UUID} not found")
+            var cccdWriteIssued = false
             notifyChar?.let { char ->
                 gatt.setCharacteristicNotification(char, true)
-                char.getDescriptor(NaveeProtocol.CCCD_UUID)?.let { descriptor ->
+                val descriptor = char.getDescriptor(NaveeProtocol.CCCD_UUID)
+                if (descriptor == null) {
+                    log("ERROR: CCCD descriptor not found on notify characteristic!")
+                } else {
                     descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    gatt.writeDescriptor(descriptor)
+                    val ok = gatt.writeDescriptor(descriptor)
+                    log("writeDescriptor(CCCD) returned $ok")
+                    cccdWriteIssued = ok
                 }
             }
-            log("connected + subscribed, ready")
+            log("connected + subscribed, requesting CCCD confirmation...")
             _connectionState.value = ConnectionState.CONNECTED
-            startWriteProcessor()
+            scope.launch {
+                val confirmed = if (cccdWriteIssued) {
+                    withTimeoutOrNull(3000) { writeComplete.receive() } != null
+                } else false
+                log(if (confirmed) "CCCD write confirmed, starting write queue"
+                    else "WARNING: CCCD write never confirmed (issued=$cccdWriteIssued) — starting write queue anyway, may fail")
+                startWriteProcessor()
+            }
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            log("onDescriptorWrite status=$status")
             writeComplete.trySend(Unit)
         }
 
