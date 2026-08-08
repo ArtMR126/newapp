@@ -1,35 +1,30 @@
-name: Build APK
+name: Build debug APK
 
 on:
   push:
-  workflow_dispatch: # Добавляет кнопку для ручного запуска в браузере
+    branches: [ main ]
+  workflow_dispatch: {}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-      
-      - name: Set up JDK 21
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: temurin
+          java-version: '17'
 
-      # Автоматически создаем файлы gradle и gradlew нужной версии
-      - name: Setup Gradle
-        run: gradle wrapper --gradle-version 8.10
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
-      # Выдаем права на запуск сборщику и компилируем APK
-      - name: Build APK with Gradle
-        run: |
-          chmod +x ./gradlew
-          ./gradlew assembleDebug
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
 
-      # Сохраняем готовый APK-файл для скачивания
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: "**/build/outputs/apk/debug/app-debug.apk"
+          name: scooterhub-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
