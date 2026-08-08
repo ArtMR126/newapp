@@ -185,8 +185,7 @@ class NaveeBleManager(private val context: Context) {
         scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
-                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
-                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
+                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all.")
                 disconnect()
             }
         }
@@ -199,8 +198,7 @@ class NaveeBleManager(private val context: Context) {
             when (newState) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        log("ERROR: GATT error status=$status " +
-                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
+                        log("ERROR: GATT error status=$status")
                     }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
@@ -242,29 +240,20 @@ class NaveeBleManager(private val context: Context) {
             notifyChar = service.getCharacteristic(NaveeProtocol.NOTIFY_CHAR_UUID)
             if (writeChar == null) log("ERROR: write characteristic ${NaveeProtocol.WRITE_CHAR_UUID} not found")
             if (notifyChar == null) log("ERROR: notify characteristic ${NaveeProtocol.NOTIFY_CHAR_UUID} not found")
-            var cccdWriteIssued = false
-            notifyChar?.let { char ->
-                gatt.setCharacteristicNotification(char, true)
-                val descriptor = char.getDescriptor(NaveeProtocol.CCCD_UUID)
-                if (descriptor == null) {
-                    log("ERROR: CCCD descriptor not found on notify characteristic!")
-                } else {
-                    descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    val ok = gatt.writeDescriptor(descriptor)
-                    log("writeDescriptor(CCCD) returned $ok")
-                    cccdWriteIssued = ok
-                }
-            }
-            log("connected + subscribed, requesting CCCD confirmation...")
+            // NOTE: We deliberately do NOT write the CCCD descriptor here. On this device,
+            // notifications already flow without it (almost certainly because the CCCD
+            // subscription persisted server-side from an earlier bonded session via the
+            // official app). Writing it anyway causes a real problem: this device's
+            // GATT server accepts the write locally (writeDescriptor() returns true) but
+            // never sends back a response, which permanently jams Android's single-operation
+            // GATT queue — every subsequent writeCharacteristic() call then fails with
+            // "returned false" for the rest of the connection. setCharacteristicNotification
+            // is purely local (routes incoming notifications to onCharacteristicChanged) and
+            // needs no remote round-trip, so it's safe on its own.
+            notifyChar?.let { char -> gatt.setCharacteristicNotification(char, true) }
+            log("connected + subscribed (CCCD write skipped — see code comment), starting write queue")
             _connectionState.value = ConnectionState.CONNECTED
-            scope.launch {
-                val confirmed = if (cccdWriteIssued) {
-                    withTimeoutOrNull(3000) { writeComplete.receive() } != null
-                } else false
-                log(if (confirmed) "CCCD write confirmed, starting write queue"
-                    else "WARNING: CCCD write never confirmed (issued=$cccdWriteIssued) — starting write queue anyway, may fail")
-                startWriteProcessor()
-            }
+            startWriteProcessor()
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
