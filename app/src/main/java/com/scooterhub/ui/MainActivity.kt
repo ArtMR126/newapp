@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         repo = ScooterRepository(applicationContext)
-        repo.ble.uiLog("=== BUILD MARKER: v4-cccd-confirm-fix ===")
+        repo.ble.uiLog("=== BUILD MARKER: v5-no-cccd-write ===")
 
         binding.connectButton.setOnClickListener { requestPermissionsAndConnect() }
         binding.requestBatteryButton.setOnClickListener { repo.requestDetailedBattery() }
