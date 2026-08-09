@@ -129,7 +129,7 @@ class NaveeBleManager(private val context: Context) {
         writeJob = scope.launch {
             for (data in writeQueue) {
                 writeCharacteristicInternal(data)
-                delay(30)
+                delay(30) // pace writes; the scooter's BLE stack drops back-to-back writes
             }
         }
     }
@@ -185,7 +185,8 @@ class NaveeBleManager(private val context: Context) {
         scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_connectionState.value == ConnectionState.CONNECTING) {
-                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all.")
+                log("ERROR: connectGatt timed out after ${CONNECT_TIMEOUT_MS}ms — no callback from Android at all. " +
+                    "Likely wrong device matched, or scooter unreachable/asleep/already connected elsewhere.")
                 disconnect()
             }
         }
@@ -198,7 +199,8 @@ class NaveeBleManager(private val context: Context) {
             when (newState) {
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        log("ERROR: GATT error status=$status")
+                        log("ERROR: GATT error status=$status " +
+                            "(133=generic/unreachable, 8=timeout, 19=peer terminated — often 'wrong device' or out of range)")
                     }
                     writeJob?.cancel()
                     _connectionState.value = ConnectionState.DISCONNECTED
@@ -219,7 +221,8 @@ class NaveeBleManager(private val context: Context) {
             scope.launch {
                 delay(SERVICE_DISCOVERY_TIMEOUT_MS)
                 if (_connectionState.value == ConnectionState.CONNECTING) {
-                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms.")
+                    log("ERROR: discoverServices() never called back after ${SERVICE_DISCOVERY_TIMEOUT_MS}ms. " +
+                        "Known Android issue with stale GATT cache — disconnecting so you can retry.")
                     disconnect()
                 }
             }
@@ -240,6 +243,8 @@ class NaveeBleManager(private val context: Context) {
             notifyChar = service.getCharacteristic(NaveeProtocol.NOTIFY_CHAR_UUID)
             if (writeChar == null) log("ERROR: write characteristic ${NaveeProtocol.WRITE_CHAR_UUID} not found")
             if (notifyChar == null) log("ERROR: notify characteristic ${NaveeProtocol.NOTIFY_CHAR_UUID} not found")
+            log("bondState=${gatt.device.bondState} (10=NONE, 11=BONDING, 12=BONDED)")
+
             // NOTE: We deliberately do NOT write the CCCD descriptor here. On this device,
             // notifications already flow without it (almost certainly because the CCCD
             // subscription persisted server-side from an earlier bonded session via the
@@ -251,7 +256,21 @@ class NaveeBleManager(private val context: Context) {
             // is purely local (routes incoming notifications to onCharacteristicChanged) and
             // needs no remote round-trip, so it's safe on its own.
             notifyChar?.let { char -> gatt.setCharacteristicNotification(char, true) }
-            log("connected + subscribed (CCCD write skipped — see code comment), starting write queue")
+
+            // Encryption-elevation poke: on a bonded-but-not-yet-encrypted-this-session
+            // connection, writes can silently fail at the Android API level (returned false)
+            // until the link is encrypted. A GATT read is the standard trick to make Android
+            // silently re-negotiate encryption using the stored bond key (no pairing dialog,
+            // since we're already bonded) before we start hammering it with writes.
+            val readTarget = writeChar ?: notifyChar
+            if (readTarget != null) {
+                val readOk = gatt.readCharacteristic(readTarget)
+                log("encryption-elevation read attempt returned $readOk")
+            } else {
+                log("no characteristic available for encryption-elevation read")
+            }
+
+            log("connected + subscribed, starting write queue")
             _connectionState.value = ConnectionState.CONNECTED
             startWriteProcessor()
         }
@@ -259,6 +278,13 @@ class NaveeBleManager(private val context: Context) {
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             log("onDescriptorWrite status=$status")
             writeComplete.trySend(Unit)
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            log("onCharacteristicRead status=$status " +
+                "(0=success — encryption should be settled now; 5/8/15=auth/encryption error; " +
+                "other=may just mean READ isn't supported, that's fine too)")
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
