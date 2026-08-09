@@ -11,8 +11,8 @@ android {
         applicationId = "com.scooterhub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0-cccd-confirm-fix"
+        versionCode = 6
+        versionName = "0.6.0-encryption-poke"
     }
 
     buildTypes {
