@@ -5,25 +5,11 @@ import android.util.Log
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
-/**
- * Challenge-response pairing handshake.
- *
- * Flow:
- *  1. App sends CMD_AUTH with [keyIndex, 0, deviceId(6 bytes), 0]
- *  2. Scooter replies with an error byte + an encrypted challenge
- *  3. App decrypts the challenge (AES-ECB/NoPadding or XOR fallback, keyed by a
- *     per-installation key selected by keyIndex) and echoes it back via CMD_AUTH_KEY
- *  4. On success, app pushes a saved CMD_SET_PARAMS blob captured during initial pairing
- *
- * deviceId / postAuthParams are per-scooter secrets captured once during the *official*
- * app's pairing flow (e.g. by sniffing your own phone<->scooter traffic) and then reused
- * here. There is no way to derive them without seeing a real pairing session.
- */
 class NaveeAuth(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private var deviceId: ByteArray? = null
     private var postAuthParams: ByteArray? = null
-    var selectedKeyIndex: Int = 1
+    var selectedKeyIndex: Int = 2
         private set
 
     init {
@@ -49,7 +35,7 @@ class NaveeAuth(context: Context) {
             Log.e(TAG, "No device ID configured — call saveCredentials() first")
             return null
         }
-        selectedKeyIndex = 1
+        selectedKeyIndex = 2
         val header = byteArrayOf(selectedKeyIndex.toByte(), 0)
         val idPadded = id.copyOf(6)
         val data = header + idPadded + byteArrayOf(0)
@@ -99,9 +85,6 @@ class NaveeAuth(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_POST_AUTH_PARAMS = "post_auth_params"
 
-        // Per-installation static keys, indexed by keyIndex. Index 1 is what the app
-        // actually uses (selectedKeyIndex defaults to 1); the others exist for older
-        // firmware/keyIndex variants. See docs/PROTOCOL.md.
         private val KEYS: Array<ByteArray> = arrayOf(
             byteArrayOf(-96, -95, -94, -93, -92, -91, -90, -89, -88, -87, -86, -85, -84, -83, -82, -81),
             byteArrayOf(68, 109, 16, 114, 109, -66, 5, -10, 98, -33, -86, -16, 19, 39, 48, 63),
