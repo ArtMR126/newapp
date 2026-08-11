@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.scooterhub.ble.ConnectionState
+import com.scooterhub.ble.NaveeAuth
 import com.scooterhub.ble.ScooterRepository
 import com.scooterhub.databinding.ActivityMainBinding
 import kotlinx.coroutines.launch
@@ -39,7 +40,17 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         repo = ScooterRepository(applicationContext)
-        repo.ble.uiLog("=== BUILD MARKER: v6-encryption-poke ===")
+        repo.ble.uiLog("=== BUILD MARKER: v7-real-credentials ===")
+
+        // Captured from a real btsnoop trace of the official app's auth handshake.
+        // deviceId=88:00:00:01:CC:F1, postAuthParams=06 6A 79 A9 5C, keyIndex=2.
+        // This is a one-time setup call — safe to leave in, it just re-saves the same
+        // values to SharedPreferences on every launch.
+        NaveeAuth(applicationContext).saveCredentials(
+            applicationContext,
+            "880000 01CCF1".replace(" ", ""),
+            "066A79A95C"
+        )
 
         binding.connectButton.setOnClickListener { requestPermissionsAndConnect() }
         binding.requestBatteryButton.setOnClickListener { repo.requestDetailedBattery() }
