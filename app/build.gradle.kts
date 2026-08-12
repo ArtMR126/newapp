@@ -11,8 +11,8 @@ android {
         applicationId = "com.scooterhub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7.0-real-credentials"
+        versionCode = 8
+        versionName = "versionName = "0.8.0-dashboard"
     }
 
     buildTypes {
