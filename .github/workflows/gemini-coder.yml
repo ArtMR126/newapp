@@ -1,0 +1,80 @@
+name: "Gemini Auto Coder"
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  gemini-coder:
+    # Запускаем только если в комментарии к Issue или PR упомянули бот "/gemini"
+    if: contains(github.event.comment.body, '/gemini')
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+    steps:
+      # 1. Клонируем код репозитория
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Настраиваем Python для запуска скрипта взаимодействия с API
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      # 3. Устанавливаем библиотеки
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install google-genai
+
+      # 4. Выполняем скрипт обработки команды и внесения правок
+      - name: Run Gemini Assistant
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          python -c "
+          import os, glob
+          from google import genai
+
+          client = genai.Client(api_key=os.environ['GEMINI_API_KEY'])
+          prompt = os.environ['COMMENT_BODY'].replace('/gemini', '').strip()
+
+          # Индексируем контекст (файлы Kotlin/XML из app/src/main)
+          code_context = ''
+          for root, dirs, files in os.walk('app/src/main'):
+              for file in files:
+                  if file.endswith(('.kt', '.xml', '.gradle')):
+                      path = os.path.join(root, file)
+                      with open(path, 'r', encoding='utf-8') as f:
+                          code_context += f'\n--- FILE: {path} ---\n' + f.read()
+
+          full_prompt = f'Запрос пользователя: {prompt}\n\nКонтекст проекта:\n{code_context}\n\nВнеси необходимые исправления прямо в файлы проекта.'
+          
+          # Отправляем запрос Gemini
+          response = client.models.generate_content(
+              model='gemini-2.5-pro',
+              contents=full_prompt
+          )
+          print('Ответ Gemini:', response.text)
+          "
+
+      # 5. Создаем Pull Request с изменениями
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "fix: изменения от Gemini AI"
+          title: "🤖 AI Fix: ${{ github.event.issue.title }}"
+          body: |
+            Автоматические правки от Gemini AI по запросу:
+            > ${{ github.event.comment.body }}
+          branch: "gemini-patch-${{ github.event.issue.number }}"
+          base: main
