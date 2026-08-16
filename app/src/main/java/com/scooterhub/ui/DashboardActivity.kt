@@ -45,6 +45,8 @@ class DashboardActivity : AppCompatActivity() {
             startActivity(Intent(this, DebugActivity::class.java))
         }
 
+        BottomNav.setup(this, binding.bottomNav, BottomNav.Tab.DASHBOARD)
+
         setupControlListeners()
         observeState()
     }
