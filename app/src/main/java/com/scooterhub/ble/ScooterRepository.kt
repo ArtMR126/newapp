@@ -163,14 +163,31 @@ class ScooterRepository(context: Context) {
     fun setCruise(on: Boolean) = ble.send(NaveeProtocol.setCruise(on))
     fun setSpeedMode(eco: Boolean) =
         ble.send(NaveeProtocol.setSpeedMode(if (eco) NaveeProtocol.SPEED_MODE_ECO else NaveeProtocol.SPEED_MODE_SPORT))
+    /** level must be one of 0/30/60/90. */
     fun setErsLevel(level: Int) = ble.send(NaveeProtocol.setERS(level.toByte()))
+    /** level is the enum 0-5 used by the official app, not a raw km/h value. */
     fun setStartupSpeed(level: Int) = ble.send(NaveeProtocol.setStartupSpeed(level.toByte()))
     fun setTaillight(on: Boolean) = ble.send(NaveeProtocol.setTaillight(on))
     fun setAutoHeadlight(on: Boolean) = ble.send(NaveeProtocol.setAutoHeadlight(on))
     fun setTurnSound(on: Boolean) = ble.send(NaveeProtocol.setTurnSound(on))
     fun setTcs(on: Boolean) = ble.send(NaveeProtocol.setTcs(on))
     fun setProximityKey(on: Boolean) = ble.send(NaveeProtocol.setProximityKey(on))
-    fun setVolume(level: Int) = ble.send(NaveeProtocol.setVolume(level))
+    fun setMileageUnit(miles: Boolean) = ble.send(NaveeProtocol.setMileageUnit(miles))
+    fun setSound(on: Boolean, volume: Int, english: Boolean) = ble.send(NaveeProtocol.setSound(on, volume, english))
+    fun setAmbientLightMode(mode: Int) = ble.send(NaveeProtocol.setLightMode(NaveeProtocol.LIGHT_TYPE_AMBIENT, mode))
+    fun setLogoLightMode(mode: Int) = ble.send(NaveeProtocol.setLightMode(NaveeProtocol.LIGHT_TYPE_LOGO, mode))
+    fun setDayRunLightMode(mode: Int) = ble.send(NaveeProtocol.setLightMode(NaveeProtocol.LIGHT_TYPE_DAY_RUN, mode))
+    fun setTimedCharge(on: Boolean) = ble.send(NaveeProtocol.setParam(NaveeProtocol.PARAM_TIMED_CHARGE, if (on) 1 else 0))
+    /** mode: 1=6h, 2=12h, 3=24h. */
+    fun setLockTimeMode(mode: Int) = ble.send(NaveeProtocol.setParam(NaveeProtocol.PARAM_LOCK_TIME, mode))
+    /** percent must be one of 80/85/90/95/100. */
+    fun setChargeLimit(percent: Int) = ble.send(NaveeProtocol.setParam(NaveeProtocol.PARAM_CHARGE_LIMIT, percent))
+    fun setLowPowerMode(on: Boolean) = ble.send(NaveeProtocol.setParam(NaveeProtocol.PARAM_LOW_POWER, if (on) 1 else 0))
+    fun setLongRangeMode(on: Boolean) = ble.send(NaveeProtocol.setParam(NaveeProtocol.PARAM_LONG_RANGE, if (on) 1 else 0))
+    fun setWeatherDisplay(on: Boolean) = ble.send(NaveeProtocol.setWeatherDisplay(on))
+    fun setSlopeSupMain(on: Boolean) = ble.send(NaveeProtocol.setSlopeSupFeature(NaveeProtocol.SLOPE_SUP_MAIN, on))
+    fun setSlopeSupHdc(on: Boolean) = ble.send(NaveeProtocol.setSlopeSupFeature(NaveeProtocol.SLOPE_SUP_HDC, on))
+    fun setSlopeSupPas(on: Boolean) = ble.send(NaveeProtocol.setSlopeSupFeature(NaveeProtocol.SLOPE_SUP_PAS, on))
     fun setMaxSpeed(kmh: Int) = ble.send(NaveeProtocol.setMaxSpeed(kmh))
 
     companion object {

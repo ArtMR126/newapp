@@ -1,7 +1,14 @@
 # Navee BLE Protocol (ST3 Pro)
 
 Source: reverse-engineered by pepperonas (MIT license, github.com/pepperonas/navee-st3-pro),
-reorganized here. Verify against your own scooter before relying on any of this.
+reorganized here. Two tiers of confidence below:
+- **Confirmed (decompiled source)**: found as an actual `sendCmd(...)` / write call site in
+  pepperonas' decompiled official NAVEE app (`reverse-engineering/navee-apk-decompiled`). This is
+  the exact byte layout the real app sends, not a guess.
+- **Confirmed (device)**: independently verified against a real ST3 Pro over BLE by this project.
+- Anything else is unverified — treat it as a starting point, not a guarantee.
+
+Verify against your own scooter before relying on any of this.
 
 ## Transport
 
@@ -24,31 +31,48 @@ reorganized here. Verify against your own scooter before relying on any of this.
 
 ## Commands
 
-| Byte | Const              | Direction | Notes |
-|------|--------------------|-----------|-------|
-| 0x30 | CMD_AUTH           | →/←       | Pairing handshake step 1 |
-| 0x31 | CMD_AUTH_KEY       | →         | Pairing handshake step 2 (echo decrypted challenge) |
-| 0x51 | CMD_LOCK           | →         | 1 byte: 0/1 |
-| 0x52 | CMD_CRUISE         | →         | 1 byte: 0/1 |
-| 0x53 | CMD_ERS            | →         | 1 byte: regen braking level |
-| 0x54 | CMD_TAILLIGHT      | →         | 1 byte: 0/1 |
-| 0x57 | CMD_AUTO_HEADLIGHT | →         | 1 byte: 0/1 |
-| 0x58 | CMD_SPEED_MODE     | →         | 1 byte: 3=eco, 5=sport |
-| 0x5F | CMD_TCS            | →         | 1 byte: 0/1. **Unverified** — sourced from pepperonas' write-command table, not yet confirmed against this unit |
-| 0x60 | CMD_TURN_SOUND     | →         | 1 byte: 0/1 |
-| 0x61 | CMD_PROXIMITY_KEY  | →         | 1 byte: 0/1. **Unverified** (same caveat as above) |
-| 0x6A | CMD_STARTUP_SPEED  | →         | 1 byte |
-| 0x6B | CMD_SPEED_LIMIT    | →         | custom limit toggle, value packed with 0x80 flag bit |
-| 0x6C | CMD_SOUND          | →         | 1 byte: volume 0-100(?). **Unverified** (same caveat as above) |
-| 0x6E | CMD_MAX_SPEED      | →         | `[01, kmh]` |
-| 0x6F | CMD_SET_PARAMS     | →         | post-auth params blob (opaque, captured per device) |
-| 0x70 | CMD_STATUS         | →/←       | full settings snapshot, see below |
-| 0x72 | CMD_BATTERY        | →/←       | **defined, response layout NOT decoded yet** |
-| 0x73 | CMD_FIRMWARE       | →/←       | ASCII string, NUL-terminated |
-| 0x74 | CMD_SERIAL         | →/←       | ASCII string, NUL-terminated |
-| 0x76 | CMD_DRIVE_HISTORY  | →/←       | not decoded |
+| Byte | Const               | Direction | Notes |
+|------|---------------------|-----------|-------|
+| 0x30 | CMD_AUTH            | →/←       | Pairing handshake step 1 |
+| 0x31 | CMD_AUTH_KEY        | →         | Pairing handshake step 2 (echo decrypted challenge) |
+| 0x51 | CMD_LOCK            | →         | 1 byte: 0/1 |
+| 0x52 | CMD_CRUISE          | →         | 1 byte: 0/1 |
+| 0x53 | CMD_ERS             | →         | 1 byte, one of 0/30/60/90. Confirmed (decompiled `DeviceAfterFragment.P1`) |
+| 0x54 | CMD_TAILLIGHT       | →         | 1 byte: 0/1 |
+| 0x55 | CMD_MILEAGE_UNIT    | →         | 1 byte: 0=km, 1=mi. Confirmed (decompiled `DeviceMileageUnitActivity`) |
+| 0x57 | CMD_AUTO_HEADLIGHT  | →         | 1 byte: 0/1 |
+| 0x58 | CMD_SPEED_MODE      | →         | 1 byte: 3=eco, 5=sport |
+| 0x5F | CMD_TCS             | →         | 1 byte: 0/1. Confirmed (decompiled `DeviceMoreActionActivity`, literal `95`) |
+| 0x60 | CMD_TURN_SOUND      | →         | 1 byte: 0/1 |
+| 0x61 | CMD_PROXIMITY_KEY   | →         | 1 byte: 0/1. Confirmed (decompiled `DeviceLockSettingActivity`, literal `97`) |
+| 0x6A | CMD_STARTUP_SPEED   | →         | 1 byte, **enum 0-5** (not raw km/h). Confirmed (decompiled `StartupSpeedActivity`) |
+| 0x6B | CMD_SPEED_LIMIT     | →         | custom limit toggle, value packed with 0x80 flag bit — this project's own encoding, not independently confirmed against the decompiled source |
+| 0x6C | CMD_SOUND           | →         | `[volume 0-100 \| 0x80 if on, language 0=zh/1=en]`. Confirmed (decompiled `SoundEffectActivity`) |
+| 0x6D | CMD_LIGHT_CONFIG    | →         | `[lightType, mode]` — lightType 1=ambient/2=logo/3=dayRun, mode 0=off/1=on/2=follow. Confirmed (decompiled `LightControlActivity`) |
+| 0x6E | CMD_MAX_SPEED       | →         | `[subkey, value]` — subkey 1=max speed km/h (confirmed device), subkey 2=dual-drive on/off (decompiled only, not used by this app since ST3 Pro is single-motor) |
+| 0x6F | CMD_SET_PARAMS      | →         | `[subkey, value]` general settings — see sub-key table below. Also used for the post-auth params blob (opaque, captured per device) right after a successful `CMD_AUTH` |
+| 0x70 | CMD_STATUS          | →/←       | full settings snapshot, see below |
+| 0x72 | CMD_BATTERY         | →/←       | **defined, response layout NOT decoded yet** |
+| 0x73 | CMD_FIRMWARE        | →/←       | ASCII string, NUL-terminated |
+| 0x74 | CMD_SERIAL          | →/←       | ASCII string, NUL-terminated |
+| 0x76 | CMD_DRIVE_HISTORY   | →/←       | not decoded |
+| 0x80 | CMD_WEATHER         | →         | 1 byte: 0/1. Confirmed (decompiled `WeatherMeterActivity`, literal `128`) |
+| 0x81 | CMD_SLOPE_SUP       | →         | `[subkey, on/off]` — subkey 1/2/3 = slope support / HDC / PAS (labels inferred from on-screen switch order, not from a string resource). Confirmed command+payload shape (decompiled `SlopeSupActivity`), sub-key-to-label mapping is a best guess |
 | 0x90 (-112) | CMD_TELEM_HOME | ←      | pushed periodically at rest: battery %, range, voltage |
 | 0x92 (-110) | CMD_TELEM_DRIVE | ←    | pushed periodically while riding: battery %, speed, mileage |
+
+### CMD_SET_PARAMS (0x6F) sub-keys
+Confirmed from decompiled `DeviceMoreActionActivity`, `ChargingLimitActivity`,
+`ChargingTimeActivity`, `DeviceLockTimeActivity`.
+
+| Sub-key | Meaning | Value |
+|---------|---------|-------|
+| 1 | timed charging enabled | 0/1 |
+| 2 | auto-lock timeout | 1=6h, 2=12h, 3=24h |
+| 3 | scheduled charge start time | 4-byte packed timestamp — not implemented in this app |
+| 4 | charge limit | one of 80/85/90/95/100 (percent) |
+| 5 | low power mode | 0/1 |
+| 7 | long range mode | 0/1 |
 
 ### CMD_STATUS response (`parseStatus`)
 Requires ≥14 bytes for the core fields; later fields are read only if the response is long
@@ -64,37 +88,37 @@ offset.
 | 3 | locked (bool) | |
 | 4 | cruiseOn (bool) | |
 | 5 | taillightOn (bool) | |
-| 6 | ersLevel | |
+| 6 | ersLevel | one of 0/30/60/90 |
 | 8 | mileageUnit | 0=km, 1=mi |
 | 9 | autoHeadlight (bool) | |
-| 10 | tyreMonitor (bool) | |
-| 11 | ambientLight | LED mode enum |
+| 10 | tyreMonitor (bool) | no write command found anywhere in the official app — tyre-change reminders there are a local phone notification, not BLE |
+| 11 | ambientLight | 0=off, 1=on, 2=follow |
 | 12 | tcsOn (bool) | |
 | 13 | turnSound (bool) | |
 | 14 | proximityKey (bool) | NFC unlock |
-| 15 | nightMode (bool) | pepperonas also calls this "auto headlight" — distinct byte from offset 9, exact difference unconfirmed |
-| 17 | lightFront | front light level |
-| 18 | lightRear | rear light level |
-| 19 | lightSide | side light level |
-| 20 | startSpeed | initial throttle limit, km/h |
-| 21 | speedLimitConfig | custom speed-limiter value |
-| 22 | volume | 0-100 |
-| 24 | logoLight (bool) | |
-| 25 | dayRunLight (bool) | |
+| 15 | nightMode (bool) | distinct byte from offset 9's `autoHeadlight`; no write command found for it specifically |
+| 17 | lightFront | front light level — no confirmed write path |
+| 18 | lightRear | rear light level — no confirmed write path |
+| 19 | lightSide | side light level — no confirmed write path |
+| 20 | startSpeed | enum 0-5, NOT raw km/h |
+| 21 | speedLimitConfig | custom speed-limiter value — no separately confirmed write path |
+| 22 | soundOn (bit 7) / volumeLevel (bits 0-6) | packed into one byte, see CMD_SOUND |
+| 24 | logoLight | 0=off, 1=on, 2=follow |
+| 25 | dayRunLight | 0=off, 1=on, 2=follow |
 | 26 (if present) | maxSpeed | |
-| 32 | chargeLimit | 80/90/100 % |
+| 32 | chargeLimit | one of 80/85/90/95/100 |
 | 33 | lowPowerMode (bool) | |
 | 34 | timedChargeOn (bool) | |
-| 35 | autoLockSeconds | |
+| 35 | lockTimeMode | 1=6h, 2=12h, 3=24h — NOT raw seconds |
 | 36 | regenBrakeLevel | |
 | 37 | weatherDisplay (bool) | |
-| 38 | hillAssist (bool) | slope support |
+| 38 | slopeSupRaw | raw bitmask; CMD_SLOPE_SUP writes 3 sub-features into this byte via sub-keys, but which bit maps to which sub-key isn't confirmed, so it's exposed as a raw value |
 | 39 | longRangeMode (bool) | |
 
-Fields below offset 27 (charge limit onward) and the TCS/proximity-key/volume write commands
-above are all **read-only in the app for now** — this project has a confirmed write command for
-some of them (ERS, startup speed) but not for charge limit, timed charge, auto-lock, etc., so
-those are surfaced as read-only diagnostics in the Settings screen rather than guessed at.
+Everything above now has a command in `NaveeProtocol.kt` and a control in the Settings screen,
+**except**: tyre monitor, night mode, per-zone light levels (front/rear/side), custom
+speed-limit config, and regen brake level — none of those have a write command anywhere in the
+official app's decompiled source either, so they stay read-only diagnostics.
 
 ### CMD_TELEM_HOME response (`parseHomeTelemetry`)
 Requires ≥8 bytes.
