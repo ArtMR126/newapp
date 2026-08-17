@@ -45,7 +45,7 @@ class SettingsActivity : AppCompatActivity() {
         BottomNav.setup(this, binding.bottomNav, BottomNav.Tab.SETTINGS)
 
         lifecycleScope.launch {
-            repo.state.distinctUntilChanged().collect { s -> render(s) }
+repo.state.collect { s -> render(s) }
         }
     }
 
