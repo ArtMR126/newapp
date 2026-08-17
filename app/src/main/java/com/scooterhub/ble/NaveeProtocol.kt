@@ -30,7 +30,15 @@ object NaveeProtocol {
     const val CMD_TAILLIGHT: Byte = 0x54
     const val CMD_AUTO_HEADLIGHT: Byte = 0x57
     const val CMD_SPEED_MODE: Byte = 0x58
+    // Below three commands are sourced from pepperonas/navee-st3-pro's write-command table
+    // (0x5F / 0x61 / 0x6C) but NOT yet confirmed against this specific scooter's firmware —
+    // unlike the commands above, which have been verified over a real BLE session. Test each
+    // one at a standstill and confirm the state actually changes (via CMD_STATUS) before
+    // relying on it.
+    const val CMD_TCS: Byte = 0x5F            // traction control on/off, unverified on this unit
     const val CMD_TURN_SOUND: Byte = 0x60
+    const val CMD_PROXIMITY_KEY: Byte = 0x61  // NFC/proximity unlock on/off, unverified on this unit
+    const val CMD_SOUND: Byte = 0x6C          // volume 0-100(?), unverified on this unit
     const val CMD_STARTUP_SPEED: Byte = 0x6A
     const val CMD_SPEED_LIMIT: Byte = 0x6B
     const val CMD_MAX_SPEED: Byte = 0x6E
@@ -83,6 +91,9 @@ object NaveeProtocol {
     fun setTaillight(on: Boolean) = buildFrame(CMD_TAILLIGHT, byteArrayOf(if (on) 1 else 0))
     fun setAutoHeadlight(on: Boolean) = buildFrame(CMD_AUTO_HEADLIGHT, byteArrayOf(if (on) 1 else 0))
     fun setTurnSound(on: Boolean) = buildFrame(CMD_TURN_SOUND, byteArrayOf(if (on) 1 else 0))
+    fun setTcs(on: Boolean) = buildFrame(CMD_TCS, byteArrayOf(if (on) 1 else 0))
+    fun setProximityKey(on: Boolean) = buildFrame(CMD_PROXIMITY_KEY, byteArrayOf(if (on) 1 else 0))
+    fun setVolume(level: Int) = buildFrame(CMD_SOUND, byteArrayOf(level.coerceIn(0, 100).toByte()))
     fun setMaxSpeed(kmh: Int) = buildFrame(CMD_MAX_SPEED, byteArrayOf(1, kmh.toByte()))
     fun setCustomSpeedLimit(kmh: Int, enabled: Boolean): ByteArray {
         val value = if (enabled) (kmh and 0x7F) or 0x80 else 0

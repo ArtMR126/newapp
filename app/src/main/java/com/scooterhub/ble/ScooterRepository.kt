@@ -164,9 +164,13 @@ class ScooterRepository(context: Context) {
     fun setSpeedMode(eco: Boolean) =
         ble.send(NaveeProtocol.setSpeedMode(if (eco) NaveeProtocol.SPEED_MODE_ECO else NaveeProtocol.SPEED_MODE_SPORT))
     fun setErsLevel(level: Int) = ble.send(NaveeProtocol.setERS(level.toByte()))
+    fun setStartupSpeed(level: Int) = ble.send(NaveeProtocol.setStartupSpeed(level.toByte()))
     fun setTaillight(on: Boolean) = ble.send(NaveeProtocol.setTaillight(on))
     fun setAutoHeadlight(on: Boolean) = ble.send(NaveeProtocol.setAutoHeadlight(on))
     fun setTurnSound(on: Boolean) = ble.send(NaveeProtocol.setTurnSound(on))
+    fun setTcs(on: Boolean) = ble.send(NaveeProtocol.setTcs(on))
+    fun setProximityKey(on: Boolean) = ble.send(NaveeProtocol.setProximityKey(on))
+    fun setVolume(level: Int) = ble.send(NaveeProtocol.setVolume(level))
     fun setMaxSpeed(kmh: Int) = ble.send(NaveeProtocol.setMaxSpeed(kmh))
 
     companion object {

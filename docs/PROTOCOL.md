@@ -34,9 +34,12 @@ reorganized here. Verify against your own scooter before relying on any of this.
 | 0x54 | CMD_TAILLIGHT      | →         | 1 byte: 0/1 |
 | 0x57 | CMD_AUTO_HEADLIGHT | →         | 1 byte: 0/1 |
 | 0x58 | CMD_SPEED_MODE     | →         | 1 byte: 3=eco, 5=sport |
+| 0x5F | CMD_TCS            | →         | 1 byte: 0/1. **Unverified** — sourced from pepperonas' write-command table, not yet confirmed against this unit |
 | 0x60 | CMD_TURN_SOUND     | →         | 1 byte: 0/1 |
+| 0x61 | CMD_PROXIMITY_KEY  | →         | 1 byte: 0/1. **Unverified** (same caveat as above) |
 | 0x6A | CMD_STARTUP_SPEED  | →         | 1 byte |
 | 0x6B | CMD_SPEED_LIMIT    | →         | custom limit toggle, value packed with 0x80 flag bit |
+| 0x6C | CMD_SOUND          | →         | 1 byte: volume 0-100(?). **Unverified** (same caveat as above) |
 | 0x6E | CMD_MAX_SPEED      | →         | `[01, kmh]` |
 | 0x6F | CMD_SET_PARAMS     | →         | post-auth params blob (opaque, captured per device) |
 | 0x70 | CMD_STATUS         | →/←       | full settings snapshot, see below |
@@ -48,19 +51,50 @@ reorganized here. Verify against your own scooter before relying on any of this.
 | 0x92 (-110) | CMD_TELEM_DRIVE | ←    | pushed periodically while riding: battery %, speed, mileage |
 
 ### CMD_STATUS response (`parseStatus`)
-Requires ≥14 bytes.
+Requires ≥14 bytes for the core fields; later fields are read only if the response is long
+enough (see `ScooterModels.parseStatus` for the exact per-field bounds checks). The full field
+set and offsets are taken from pepperonas/navee-st3-pro's documented `CMD 0x70` layout, shifted
+by **+1 byte** on this unit — confirmed independently by 4 fields (speedMode, locked, cruiseOn/
+taillightOn/ersLevel, tcsOn/turnSound, maxSpeed) all matching real on-device behavior at that
+offset.
 
-| Offset | Field |
-|--------|-------|
-| 2 | speedMode |
-| 3 | locked (bool) |
-| 4 | cruiseOn (bool) |
-| 5 | taillightOn (bool) |
-| 6 | ersLevel |
-| 9 | autoHeadlight (bool) |
-| 12 | tcsOn (bool) |
-| 13 | turnSound (bool) |
-| 26 (if present) | maxSpeed |
+| Offset | Field | Notes |
+|--------|-------|-------|
+| 2 | speedMode | |
+| 3 | locked (bool) | |
+| 4 | cruiseOn (bool) | |
+| 5 | taillightOn (bool) | |
+| 6 | ersLevel | |
+| 8 | mileageUnit | 0=km, 1=mi |
+| 9 | autoHeadlight (bool) | |
+| 10 | tyreMonitor (bool) | |
+| 11 | ambientLight | LED mode enum |
+| 12 | tcsOn (bool) | |
+| 13 | turnSound (bool) | |
+| 14 | proximityKey (bool) | NFC unlock |
+| 15 | nightMode (bool) | pepperonas also calls this "auto headlight" — distinct byte from offset 9, exact difference unconfirmed |
+| 17 | lightFront | front light level |
+| 18 | lightRear | rear light level |
+| 19 | lightSide | side light level |
+| 20 | startSpeed | initial throttle limit, km/h |
+| 21 | speedLimitConfig | custom speed-limiter value |
+| 22 | volume | 0-100 |
+| 24 | logoLight (bool) | |
+| 25 | dayRunLight (bool) | |
+| 26 (if present) | maxSpeed | |
+| 32 | chargeLimit | 80/90/100 % |
+| 33 | lowPowerMode (bool) | |
+| 34 | timedChargeOn (bool) | |
+| 35 | autoLockSeconds | |
+| 36 | regenBrakeLevel | |
+| 37 | weatherDisplay (bool) | |
+| 38 | hillAssist (bool) | slope support |
+| 39 | longRangeMode (bool) | |
+
+Fields below offset 27 (charge limit onward) and the TCS/proximity-key/volume write commands
+above are all **read-only in the app for now** — this project has a confirmed write command for
+some of them (ERS, startup speed) but not for charge limit, timed charge, auto-lock, etc., so
+those are surfaced as read-only diagnostics in the Settings screen rather than guessed at.
 
 ### CMD_TELEM_HOME response (`parseHomeTelemetry`)
 Requires ≥8 bytes.
