@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- battery outline -->
+    <path
+        android:pathData="M6,8 L16,8 L16,18 L6,18 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- battery nub -->
+    <path
+        android:pathData="M17,11 L19,11 L19,15 L17,15 Z"
+        android:fillColor="#FFFFFF" />
+    <!-- recovery bolt -->
+    <path
+        android:pathData="M12,9.5 L8.5,13.5 L10.8,13.5 L10.2,16.5 L13.7,12.2 L11.4,12.2 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

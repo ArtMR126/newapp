@@ -3,16 +3,22 @@ package com.scooterhub.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.scooterhub.R
 import com.scooterhub.ScooterHub
 import com.scooterhub.ble.ConnectionState
 import com.scooterhub.ble.NaveeProtocol
 import com.scooterhub.ble.ScooterRepository
+import com.scooterhub.ble.ScooterState
 import com.scooterhub.databinding.ActivityDashboardBinding
 import kotlinx.coroutines.launch
 
@@ -20,8 +26,6 @@ class DashboardActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDashboardBinding
     private lateinit var repo: ScooterRepository
-
-    private var suppressListeners = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -47,7 +51,7 @@ class DashboardActivity : AppCompatActivity() {
 
         BottomNav.setup(this, binding.bottomNav, BottomNav.Tab.DASHBOARD)
 
-        setupControlListeners()
+        setupControlButtons()
         observeState()
     }
 
@@ -65,26 +69,39 @@ class DashboardActivity : AppCompatActivity() {
         if (missing.isEmpty()) repo.connect() else permissionLauncher.launch(missing.toTypedArray())
     }
 
-    private fun setupControlListeners() {
-        binding.lockSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!suppressListeners) repo.setLock(checked)
+    private fun setupControlButtons() {
+        binding.ctrlLock.setOnClickListener {
+            repo.setLock(!repo.state.value.locked)
         }
-        binding.cruiseSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!suppressListeners) repo.setCruise(checked)
+        binding.ctrlSpeedMode.setOnClickListener {
+            val isSport = repo.state.value.speedMode == NaveeProtocol.SPEED_MODE_SPORT.toInt()
+            repo.setSpeedMode(eco = isSport)
         }
-        binding.taillightSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!suppressListeners) repo.setTaillight(checked)
+        binding.ctrlCruise.setOnClickListener {
+            repo.setCruise(!repo.state.value.cruiseOn)
         }
-        binding.autoHeadlightSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!suppressListeners) repo.setAutoHeadlight(checked)
+        binding.ctrlTaillight.setOnClickListener {
+            repo.setTaillight(!repo.state.value.taillightOn)
         }
-        binding.turnSoundSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!suppressListeners) repo.setTurnSound(checked)
+        binding.ctrlAutoHeadlight.setOnClickListener {
+            repo.setAutoHeadlight(!repo.state.value.autoHeadlight)
         }
-        binding.speedModeSwitch.setOnCheckedChangeListener { _, checked ->
-            // checked = Sport, unchecked = Eco
-            if (!suppressListeners) repo.setSpeedMode(eco = !checked)
+        binding.ctrlTurnSound.setOnClickListener {
+            repo.setTurnSound(!repo.state.value.turnSound)
         }
+        binding.ctrlTcs.setOnClickListener {
+            repo.setTcs(!repo.state.value.tcsOn)
+        }
+        binding.ctrlErs.setOnClickListener {
+            val next = when (repo.state.value.ersLevel) {
+                0 -> 30
+                30 -> 60
+                60 -> 90
+                else -> 0
+            }
+            repo.setErsLevel(next)
+        }
+
         binding.maxSpeedSeekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                 binding.maxSpeedValueText.text = "$progress km/h"
@@ -94,6 +111,87 @@ class DashboardActivity : AppCompatActivity() {
         })
         binding.applyMaxSpeedButton.setOnClickListener {
             repo.setMaxSpeed(binding.maxSpeedSeekBar.progress)
+        }
+    }
+
+    /** Paints one quick-control button as either "active" (colored) or "inactive" (gray). */
+    private fun styleControlButton(
+        container: View,
+        icon: ImageView,
+        subtitle: TextView,
+        active: Boolean,
+        activeColorRes: Int,
+        activeText: String,
+        inactiveText: String,
+    ) {
+        val activeColor = ContextCompat.getColor(this, activeColorRes)
+        val inactiveBg = ContextCompat.getColor(this, R.color.control_inactive_bg)
+        val inactiveBorder = ContextCompat.getColor(this, R.color.control_inactive_border)
+        val inactiveIcon = ContextCompat.getColor(this, R.color.control_inactive_icon)
+
+        val bg = GradientDrawable()
+        bg.cornerRadius = resources.displayMetrics.density * 16f
+        bg.setStroke((resources.displayMetrics.density * 1.5f).toInt(), if (active) activeColor else inactiveBorder)
+        bg.setColor(if (active) (activeColor and 0x00FFFFFF) or 0x26000000 else inactiveBg)
+        container.background = bg
+
+        icon.imageTintList = android.content.res.ColorStateList.valueOf(if (active) activeColor else inactiveIcon)
+        subtitle.text = if (active) activeText else inactiveText
+        subtitle.setTextColor(if (active) activeColor else inactiveIcon)
+    }
+
+    private fun renderControls(s: ScooterState) {
+        styleControlButton(
+            binding.ctrlLock, binding.iconLock, binding.subtitleLock,
+            active = s.locked, activeColorRes = R.color.control_red,
+            activeText = "Locked", inactiveText = "Unlocked"
+        )
+        val isSport = s.speedMode == NaveeProtocol.SPEED_MODE_SPORT.toInt()
+        styleControlButton(
+            binding.ctrlSpeedMode, binding.iconSpeedMode, binding.subtitleSpeedMode,
+            active = isSport, activeColorRes = R.color.control_purple,
+            activeText = "Sport", inactiveText = "Eco"
+        )
+        styleControlButton(
+            binding.ctrlCruise, binding.iconCruise, binding.subtitleCruise,
+            active = s.cruiseOn, activeColorRes = R.color.control_blue,
+            activeText = "On", inactiveText = "Off"
+        )
+        styleControlButton(
+            binding.ctrlTaillight, binding.iconTaillight, binding.subtitleTaillight,
+            active = s.taillightOn, activeColorRes = R.color.control_orange,
+            activeText = "On", inactiveText = "Off"
+        )
+        styleControlButton(
+            binding.ctrlAutoHeadlight, binding.iconAutoHeadlight, binding.subtitleAutoHeadlight,
+            active = s.autoHeadlight, activeColorRes = R.color.control_amber,
+            activeText = "On", inactiveText = "Off"
+        )
+        styleControlButton(
+            binding.ctrlTurnSound, binding.iconTurnSound, binding.subtitleTurnSound,
+            active = s.turnSound, activeColorRes = R.color.control_blue,
+            activeText = "On", inactiveText = "Off"
+        )
+        styleControlButton(
+            binding.ctrlTcs, binding.iconTcs, binding.subtitleTcs,
+            active = s.tcsOn, activeColorRes = R.color.control_green,
+            activeText = "On", inactiveText = "Off"
+        )
+        val ersText = when (s.ersLevel) {
+            30 -> "30%"
+            60 -> "60%"
+            90 -> "90%"
+            else -> "Off"
+        }
+        styleControlButton(
+            binding.ctrlErs, binding.iconErs, binding.subtitleErs,
+            active = s.ersLevel > 0, activeColorRes = R.color.control_teal,
+            activeText = ersText, inactiveText = "Off"
+        )
+
+        if (s.maxSpeed > 0) {
+            binding.maxSpeedSeekBar.progress = s.maxSpeed
+            binding.maxSpeedValueText.text = "${s.maxSpeed} km/h"
         }
     }
 
@@ -132,22 +230,7 @@ class DashboardActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
-            repo.state.collect { s ->
-                suppressListeners = true
-                binding.lockSwitch.isChecked = s.locked
-                binding.cruiseSwitch.isChecked = s.cruiseOn
-                binding.taillightSwitch.isChecked = s.taillightOn
-                binding.autoHeadlightSwitch.isChecked = s.autoHeadlight
-                binding.turnSoundSwitch.isChecked = s.turnSound
-                val isSport = s.speedMode == NaveeProtocol.SPEED_MODE_SPORT.toInt()
-                binding.speedModeSwitch.isChecked = isSport
-                binding.speedModeValueText.text = if (isSport) "Sport" else "Eco"
-                if (s.maxSpeed > 0) {
-                    binding.maxSpeedSeekBar.progress = s.maxSpeed
-                    binding.maxSpeedValueText.text = "${s.maxSpeed} km/h"
-                }
-                suppressListeners = false
-            }
+            repo.state.collect { s -> renderControls(s) }
         }
     }
 }

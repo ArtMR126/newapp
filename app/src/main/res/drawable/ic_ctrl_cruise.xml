@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- outer ring (octagon approximation of a circle) -->
+    <path
+        android:pathData="M9.1,5 L14.9,5 L19,9.1 L19,14.9 L14.9,19 L9.1,19 L5,14.9 L5,9.1 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- center marker -->
+    <path
+        android:pathData="M10.8,10.8 L13.2,10.8 L13.2,13.2 L10.8,13.2 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

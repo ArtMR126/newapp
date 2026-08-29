@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- speaker cone -->
+    <path
+        android:pathData="M4,10 L8,10 L13,5 L13,19 L8,14 L4,14 Z"
+        android:fillColor="#FFFFFF" />
+    <!-- sound waves -->
+    <path
+        android:pathData="M16,8.5 L18.5,6 M16,15.5 L18.5,18"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+</vector>
